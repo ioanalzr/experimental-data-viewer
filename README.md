@@ -1,8 +1,8 @@
 # Experimental data viewer (session selector)
 
 A small local web app for picking recording sessions. You describe what you want, check the matches, and copy
-their names to paste into VS Code. It needs only Node (already installed for mille-X), has no other dependencies,
-no AI and no internet. The CSVs and plots live in a data folder you choose, on this computer or on another one.
+their names to paste into VS Code. It needs only Node, has no other dependencies and no AI. The data
+comes from a Google Sheet link, or from a folder on this computer or on another one.
 
 ## Getting started (for a new user)
 
