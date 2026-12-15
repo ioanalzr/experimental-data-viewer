@@ -4,7 +4,34 @@ A small local web app for picking recording sessions. You describe what you want
 their names to paste into VS Code. It needs only Node (already installed for mille-X), has no other dependencies,
 no AI and no internet. The CSVs and plots live in a data folder you choose, on this computer or on another one.
 
-## Install
+## Getting started (for a new user)
+
+**You need** Node.js 18 or newer ([nodejs.org](https://nodejs.org), or `brew install node` on a Mac), git, and the
+data link (the Google Sheet link) from Ioana.
+
+1. **Get the app**
+   ```sh
+   git clone https://github.com/ioanalzr/experimental-data-viewer.git
+   cd experimental-data-viewer
+   ```
+2. **Start it**
+   - **Mac:** double-click **Install login item.command**. The app starts now and whenever you log in. If macOS
+     blocks it, right-click it, choose **Open**, and confirm.
+   - **Windows:** double-click **start.cmd** and keep that window open while you use the app.
+   - **Any system:** `node server.mjs` in this folder.
+3. **Open** [http://localhost:4380](http://localhost:4380) in your browser (or mille-X's Browser pane) and bookmark
+   it. It shows example data, with a banner, until you connect the real data. `localhost` means your own computer:
+   everyone runs their own copy of the app, and each copy reads the data link itself.
+4. **Connect the data:** click **Settings** (top right), paste the Sheet link, press **Save**, then go back to
+   Sessions and refresh the page.
+
+**Daily use:** type a query such as `good MOp>=50 pyal`, untick any rows you don't want, and press **Copy names**.
+Click a session or animal to see its page. **What can I type?** under the search box lists the words it knows.
+
+**Updates:** run `git pull` in the folder and refresh the page. On a Mac with the login item, the app restarts by
+itself. Otherwise stop it (close the window, or Ctrl+C) and start it again.
+
+## Install (full details)
 
 ```sh
 cd ~/Desktop
@@ -51,7 +78,7 @@ experimental-data-viewer/
   Pull sessions.command         copy the CSVs and plots from another computer into data/ (asks for your password)
   Upload starting CSVs.command  run once: put the CSVs from data/ into the data path as the master copy
   data.conf.example             template for data.conf (not in git): your data path, also set on the Settings page
-  start.sh                      start the app by hand: ./start.sh
+  start.sh / start.cmd          start the app by hand (Mac, Linux / Windows)
   server.mjs                    the tiny local server (this computer only)
   index.html app.js query.js style.css
   data/example/                 fake example sessions, animals and a plot (in git)
