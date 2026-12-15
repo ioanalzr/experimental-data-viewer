@@ -1,9 +1,9 @@
-<!-- Template: the app's Settings page shows this with your folder filled in (from remote.conf), ready to copy. -->
+<!-- Template: the app's Settings page shows this with your folder filled in (from data.conf), ready to copy. -->
 
-I keep metadata about my recording sessions in `{{REMOTE_DIR}}` on this machine. A small app on my Mac
+I keep metadata about my recording sessions in `{{DATA_DIR}}` on this machine. A small app on my Mac
 (the "session selector") reads it: I type something like "good sessions with ≥50 MOp neurons and pyal ready", check
-the matches and copy their names. The Mac pulls the folder over ssh; it never writes to it. The files here are the
-master copy, so the code we write here is what keeps them up to date.
+the matches and copy their names. The app only reads the folder (directly, or by copying it over ssh); it never writes to
+it. The files here are the master copy, so the code we write here is what keeps them up to date.
 
 ## What is in the folder
 
@@ -53,4 +53,4 @@ the original Notion import.
 3. Propose a script that fills the neuron counts per area for every session that has the data. Ask me how a neuron
    should be counted (e.g. which kilosort/quality labels count) before you write it.
 
-Don't write to `{{REMOTE_DIR}}` until I've agreed to the plan.
+Don't write to `{{DATA_DIR}}` until I've agreed to the plan.

@@ -1,0 +1,5 @@
+name,cbs_id,rivet_date,bl,imaged,tags,created
+X001,100001,2026-01-02,4.50,yes,Perfused,2026-01-02
+X002,100002,2026-01-20,4.20,no,PD; Perfused,2026-01-20
+X003,100003,2026-02-11,4.80,no,Culled (no perf),2026-02-11
+X004,100004,2026-03-03,,no,Recording,2026-03-03

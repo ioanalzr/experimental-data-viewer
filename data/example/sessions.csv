@@ -1,0 +1,12 @@
+name,animal,date,status,tags,task,timing,probes,run_free0,run_free1,run_perturb,CP_n,MOp_n,MOs_n,SSp_n,VAL_n,MOs_check,VAL_check,bad_trials,cutoff_perc,histology,pose2d,bhv_uploaded,ksort_uploaded,pyal_uploaded,comment,comment_same_as,flags
+X001_2026_01_05_14_00,X001,2026-01-05,Good,Naive,task1,10-50-10,2,yes,yes,yes,106,204,,80,182,,yes,4.65,1,yes,no,yes,yes,yes,Example session: good running throughout.,,
+X001_2026_01_06_15_00,X001,2026-01-06,Good,Muscimol,task1,8-53-8,2,yes,yes,yes,182,160,,67,75,,no,6.66,2,yes,no,yes,yes,yes,Example: probe 2 missed the target.,,
+X001_2026_01_07_16_00,X001,2026-01-07,Okay,6ohda,task2,8-75-8,2,no,yes,yes,279,64,,43,127,,tbc,6.43,bimodal,yes,no,yes,yes,yes,Example: little running in free0.,,
+X002_2026_02_05_14_00,X002,2026-02-05,Not great,Muscimol,task1,8-53-8,2,yes,yes,no,286,86,,64,109,,yes,4.94,1,no,no,yes,yes,yes,Example: probe 2 missed the target.,,
+X002_2026_02_06_15_00,X002,2026-02-06,Bad,6ohda,task2,8-75-8,2,no,yes,no,267,115,,41,215,,no,10.12,2,no,no,yes,yes,yes,Example: little running in free0.,,
+X002_2026_02_07_16_00,X002,2026-02-07,unrated,Naive; new_traj,task3,20-40-20,2,no,yes,no,143,65,,61,181,,tbc,8.40,bimodal,no,no,yes,yes,yes,,,
+X003_2026_03_05_14_00,X003,2026-03-05,Good,6ohda,task2,8-75-8,2,no,yes,yes,,,,,,,yes,,,no,no,yes,yes,no,Example: little running in free0.,,
+X003_2026_03_06_15_00,X003,2026-03-06,Good,Naive; new_traj,task3,20-40-20,2,no,yes,no,,,,,,,no,,,no,no,yes,yes,no,,,
+X003_2026_03_07_16_00,X003,2026-03-07,Okay,Naive,task1,10-50-10,2,no,yes,no,,,,,,,tbc,,,no,no,yes,yes,no,Example: camera dropped frames.,,
+X004_2026_04_05_14_00,X004,2026-04-05,Not great,Naive; new_traj,task3,20-40-20,3,yes,yes,yes,,,,,,,yes,,,no,no,no,no,no,,,
+X004_2026_04_06_15_00,X004,2026-04-06,Bad,Naive,task1,10-50-10,3,no,yes,no,,,,,,,no,,,no,no,no,no,no,Example: camera dropped frames.,,

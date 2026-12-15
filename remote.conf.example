@@ -1,4 +1,0 @@
-# Copy this file to remote.conf and fill in your remote login and the folder with the master CSVs.
-# remote.conf is not committed to git. "Pull sessions.command" and "Upload starting CSVs.command" read it.
-REMOTE_HOST="user@host.example.ac.uk"
-REMOTE_DIR="/path/to/metadata"

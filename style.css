@@ -136,3 +136,4 @@ table.kv { border-collapse: collapse; }
 .ok { color: var(--green); } .bad { color: var(--red); }
 a.theme { text-decoration: none; color: var(--dim); }
 .prompt { width: 100%; max-width: 900px; background: var(--panel); color: var(--text); border: 1px solid var(--line2); border-radius: 6px; padding: 8px; }
+.examplebar { padding: 6px 16px; font-size: 12px; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--bg)); border-bottom: 1px solid color-mix(in srgb, var(--accent) 40%, var(--bg)); }

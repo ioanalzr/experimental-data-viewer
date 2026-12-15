@@ -1,0 +1,5 @@
+# Copy this file to data.conf (or set the path on the app's Settings page). data.conf is not in git.
+# Where the CSVs (sessions.csv, animals.csv, plots/) live:
+#   user@host:/folder    on another computer: "Pull sessions.command" copies it into data/
+#   /folder or ~/folder  on this computer: the app reads it directly, nothing to pull
+DATA_PATH="user@host.example.ac.uk:/path/to/metadata"

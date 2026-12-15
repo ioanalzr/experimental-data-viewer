@@ -42,6 +42,7 @@ async function load() {
   const get = async (f) => {
     const r = await fetch(`data/${f}`, { cache: 'no-store' }); if (!r.ok) throw new Error(`data/${f}: ${r.status}`)
     if (f === 'sessions.csv' && r.headers.get('last-modified')) state.pulled = new Date(r.headers.get('last-modified'))
+    if (f === 'sessions.csv') state.example = r.headers.get('x-example-data') === '1'
     return parseCsv(await r.text())
   }
   const [sessions, animals, plots] = await Promise.all([get('sessions.csv'), get('animals.csv'), fetch('api/plots', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}))])
@@ -342,30 +343,31 @@ function viewSession(name) {
     ${gallery(s.name)}`
 }
 
+const fillPrompt = (t, dir) => t.replace(/^<!--[\s\S]*?-->\s*/, '').replaceAll('{{DATA_DIR}}', dir || '<the folder with the CSVs>')
+const modeText = (c) => !c.exists ? '' : c.remote
+  ? 'On another computer: double-click <b>Pull sessions.command</b> in the app folder to copy it here, then refresh this page.'
+  : 'On this computer: the app reads it directly, so there is nothing to pull. Just refresh the page.'
+
 async function viewSettings() {
   $('#chips').innerHTML = ''
-  let conf = { host: '', dir: '', exists: false }
+  let conf = { path: '', exists: false }
   try { conf = await (await fetch('api/config', { cache: 'no-store' })).json() } catch {}
-  const addr = conf.host ? `${conf.host}:${conf.dir}` : ''
   $('#main').innerHTML = `
     <div class="crumbs"><a href="#/">Sessions</a> › Settings</div>
     <h1>Settings</h1>
     <form class="settings" data-settings>
-      <label for="addr"><b>Where the CSVs live</b> <span class="dim">(the master copy on the remote computer)</span></label>
-      <div class="row"><input id="addr" name="address" spellcheck="false" placeholder="user@host:/folder/with/the/csvs" value="${esc(addr)}"><button class="primary" type="submit">Save</button></div>
-      <p class="dim small">Written as <span class="mono">user@host:/folder</span>. The folder holds sessions.csv, animals.csv and plots/.
-        Saving updates <span class="mono">remote.conf</span> in the app folder${conf.exists ? '' : ' (it doesn\'t exist yet and will be created)'}.
-        Then double-click <b>Pull sessions.command</b> in that folder and refresh this page.</p>
-      <p id="savemsg" class="small"></p>
+      <label for="addr"><b>Data path</b> <span class="dim">(the folder with sessions.csv, animals.csv and plots/)</span></label>
+      <div class="row"><input id="addr" name="path" spellcheck="false" placeholder="~/metadata   or   user@host:/folder" value="${esc(conf.path)}"><button class="primary" type="submit">Save</button></div>
+      <p class="dim small">A folder on this computer (<span class="mono">/Users/me/metadata</span> or <span class="mono">~/metadata</span>), or on another
+        computer as <span class="mono">user@host:/folder</span>. Saved in <span class="mono">data.conf</span> in the app folder (not in git).</p>
+      <p id="savemode" class="small">${modeText(conf)}</p>
+      <p id="savemsg" class="small ${conf.warning ? 'bad' : ''}">${esc(conf.warning || '')}</p>
     </form>
-    <h2>Prompt for Claude Code on the remote</h2>
-    <p class="dim small">Paste this into Claude Code on the remote computer so it knows what these files are and how to add neuron counts, columns and plots.</p>
+    <h2>Prompt for Claude Code</h2>
+    <p class="dim small">Paste this into Claude Code on the computer that writes the CSVs, so it knows what these files are and how to add neuron counts, columns and plots.</p>
     <div class="bar"><button class="primary" data-copy-prompt>Copy prompt</button></div>
     <textarea id="prompt" class="prompt" readonly rows="16"></textarea>`
-  try {
-    const t = await (await fetch('PROMPT-for-remote-Claude-Code.md', { cache: 'no-store' })).text()
-    $('#prompt').value = t.replace(/^<!--[\s\S]*?-->\s*/, '').replaceAll('{{REMOTE_DIR}}', conf.dir || '<the folder with the CSVs>')
-  } catch {}
+  try { $('#prompt').value = fillPrompt(await (await fetch('PROMPT-for-remote-Claude-Code.md', { cache: 'no-store' })).text(), conf.dir) } catch {}
 }
 
 function route() {
@@ -425,12 +427,13 @@ function wire() {
       e.preventDefault()
       const msg = $('#savemsg')
       try {
-        const r = await fetch('api/config', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ address: e.target.address.value }) })
+        const r = await fetch('api/config', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: e.target.path.value }) })
         const out = await r.json()
         if (!r.ok) throw new Error(out.error || r.status)
-        e.target.address.value = `${out.host}:${out.dir}`
-        msg.className = 'small ok'; msg.textContent = 'Saved. Now double-click Pull sessions.command, then refresh this page.'
-        const pr = $('#prompt'); if (pr) { const t = await (await fetch('PROMPT-for-remote-Claude-Code.md', { cache: 'no-store' })).text(); pr.value = t.replace(/^<!--[\s\S]*?-->\s*/, '').replaceAll('{{REMOTE_DIR}}', out.dir) }
+        e.target.path.value = out.path
+        $('#savemode').innerHTML = modeText(out)
+        msg.className = `small ${out.warning ? 'bad' : 'ok'}`; msg.textContent = out.warning ? `Saved, but: ${out.warning}` : 'Saved.'
+        const pr = $('#prompt'); if (pr) pr.value = fillPrompt(await (await fetch('PROMPT-for-remote-Claude-Code.md', { cache: 'no-store' })).text(), out.dir)
       } catch (err) { msg.className = 'small bad'; msg.textContent = `Not saved: ${err.message}` }
       return
     }
@@ -449,7 +452,8 @@ function wire() {
 load().then(() => {
   state.filters = parseQuery(state.query)
   wire(); route()
-  if (state.pulled) $('#pulled').textContent = `Data from ${state.pulled.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`
+  if (state.example) document.body.insertAdjacentHTML('afterbegin', '<div class="examplebar">Showing <b>example data</b> (fake sessions). Set your data path in <a href="#/settings">Settings</a> (if it is on another computer, then run Pull sessions.command).</div>')
+  if (state.pulled && !state.example) $('#pulled').textContent = `Data from ${state.pulled.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`
 }).catch((err) => {
-  $('#main').innerHTML = `<div class="flagbox">Could not read the data: ${esc(err.message)}. Start the app with <code>start</code> (or <code>node server.mjs</code>) in this folder and open the address it prints; opening index.html directly does not work.</div>`
+  $('#main').innerHTML = `<div class="flagbox">Could not read the data: ${esc(err.message)}. Start the app (<code>./start.sh</code> or <code>node server.mjs</code> in this folder) and open the address it prints; opening index.html directly does not work.</div>`
 })

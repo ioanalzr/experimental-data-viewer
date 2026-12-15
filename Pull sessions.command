@@ -1,9 +1,14 @@
 #!/bin/sh
-# Double-click: copy sessions.csv, animals.csv and the plots/ folder from the remote computer into data/.
+# Double-click: copy sessions.csv, animals.csv and the plots/ folder from the other computer into data/.
 # Asks for your password once. If anything goes wrong, the copy you already have is kept.
+# Not needed when the data path (Settings) is a folder on this computer: the app reads that directly.
 cd "$(dirname "$0")" || exit 1
-[ -f remote.conf ] || { echo "No remote.conf yet: copy remote.conf.example to remote.conf and fill it in."; printf "Press Enter to close. "; read _; exit 1; }
-. ./remote.conf
+. tools/read-config.sh
+if [ -n "$LOCAL_DIR" ]; then
+  echo "Your data path is a folder on this computer ($LOCAL_DIR)."
+  echo "The app reads it directly, so there is nothing to pull: just refresh the page."
+  pause; exit 0
+fi
 tmp=$(mktemp -d)
 echo "Pulling sessions.csv, animals.csv and plots/ from $REMOTE_HOST:$REMOTE_DIR"
 if ssh "$REMOTE_HOST" "cd '$REMOTE_DIR' && tar cf - sessions.csv animals.csv \$([ -d plots ] && echo plots)" | tar xf - -C "$tmp" 2>/dev/null \
@@ -19,4 +24,4 @@ else
   echo "Kept the copy you already had."
 fi
 rm -rf "$tmp"
-printf "Press Enter to close. "; read _
+pause

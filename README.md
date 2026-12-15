@@ -2,7 +2,7 @@
 
 A small local web app for picking recording sessions. You describe what you want, check the matches, and copy
 their names to paste into VS Code. It needs only Node (already installed for mille-X), has no other dependencies,
-no AI and no internet. The master CSVs and plots live on the remote computer; **Pull sessions.command** copies them here.
+no AI and no internet. The CSVs and plots live in a data folder you choose, on this computer or on another one.
 
 ## Install
 
@@ -10,18 +10,25 @@ no AI and no internet. The master CSVs and plots live on the remote computer; **
 cd ~/Desktop
 git clone https://github.com/ioanalzr/experimental-data-viewer.git
 cd experimental-data-viewer
+./start.sh            # first run by hand; step 2 makes it start by itself
 ```
 
-Set where the CSVs live: either open the app's **Settings** page (top right) and enter `user@host:/folder`, or
-copy `remote.conf.example` to `remote.conf` and fill it in. Both change the same file, `remote.conf` (not in git).
-To start the app the first time, before the login item exists, run `./start.sh`.
+It opens with **example data** (fake sessions in `data/example/`) so you can try it straight away.
 
-1. Double-click **Pull sessions.command** and type your password: it fills `data/` from the remote.
-   (First time only, if the remote folder has no CSVs yet: put the cleaned `sessions.csv` and `animals.csv` in
-   `data/` and double-click **Upload starting CSVs.command** instead. It refuses to overwrite CSVs already there.)
-2. Double-click **Install login item.command**. The app runs now, and again whenever you log in. If you move the
+1. Open **Settings** (top right) and set the **data path**, the folder that holds `sessions.csv`, `animals.csv` and
+   `plots/`:
+   - a folder on this computer: `/Users/me/metadata` or `~/metadata`. The app reads it directly; nothing to pull.
+   - a folder on another computer: `user@host:/folder`. Double-click **Pull sessions.command** and type your
+     password to copy it into `data/`, and again whenever the data changes there.
+
+   The path is saved in `data.conf` (not in git; `data.conf.example` is the template if you'd rather write it by hand).
+2. Double-click **Install login item.command**. The app then runs by itself whenever you log in. If you move the
    folder, run it again.
 3. In mille-X, open `http://localhost:4380` in the Browser pane and bookmark it.
+
+First time only, if the data path has no CSVs yet: put the cleaned `sessions.csv` and `animals.csv` in `data/` and
+double-click **Upload starting CSVs.command**. It copies them to the data path (over ssh if it is on another
+computer) and refuses to overwrite CSVs already there.
 
 If macOS says a `.command` file can't be opened, right-click it, choose Open, and confirm once. If it says that you
 don't have permission, run `chmod +x *.command` in this folder.
@@ -39,23 +46,26 @@ then run **Install login item.command** again).
 experimental-data-viewer/
   Install login item.command    run once: the app starts by itself at every login (http://localhost:4380)
   Uninstall login item.command  undo that
-  Pull sessions.command         copy the latest CSVs and plots from the remote computer (asks for your password)
-  Upload starting CSVs.command  run once: put the CSVs from data/ on the remote as the master copy
-  remote.conf.example           template for remote.conf (not in git): the remote login and folder, also set on the Settings page
-  start.sh                      start the app by hand instead: ./start.sh
+  Pull sessions.command         copy the CSVs and plots from another computer into data/ (asks for your password)
+  Upload starting CSVs.command  run once: put the CSVs from data/ into the data path as the master copy
+  data.conf.example             template for data.conf (not in git): your data path, also set on the Settings page
+  start.sh                      start the app by hand: ./start.sh
   server.mjs                    the tiny local server (this computer only)
   index.html app.js query.js style.css
-  data/                         not in git: sessions.csv, animals.csv, plots/ pulled from the remote; previous/ = before the last pull
+  data/example/                 fake example sessions, animals and a plot (in git)
+  data/                         everything else in it is not in git: what Pull copies here; previous/ = before the last pull
+  tools/read-config.sh          reads data.conf for the .command scripts
   tools/clean_notion.py         how the first CSVs were made from the Notion export (one-off)
   tests/query.test.mjs          checks how sentences are read: node --test tests/query.test.mjs
-  PROMPT-for-remote-Claude-Code.md   template of what to tell Claude Code on the remote (Settings shows it filled in, with a Copy button)
+  PROMPT-for-remote-Claude-Code.md   template of what to tell Claude Code (Settings shows it filled in, with a Copy button)
 ```
 
 ## Update the data
 
-Edit the CSVs on the remote computer, with code or by hand. Then double-click **Pull sessions.command**, type your
-password and refresh the page. The top right of the page shows when the data was last updated. If the pull fails
-(wrong password, no network, missing file, or a file without a `name` column) your current copy is kept.
+Change the CSVs in the data path, with code or by hand. If the data path is on this computer, refresh the page. If
+it is on another computer, double-click **Pull sessions.command** first. The top right of the page shows when the
+data was last updated. If a pull fails (wrong password, no network, missing file, or a file without a `name` column)
+your current copy is kept.
 
 ## Use it
 
@@ -66,10 +76,12 @@ password and refresh the page. The top right of the page shows when the data was
 4. Untick any rows you don't want, choose a format (one per line, Python list, …) and press **Copy names**
    (or Ctrl/Cmd+Shift+C). "Preview what will be copied" shows the exact text.
 
-Click a session name for its page (comment, neurons per area, running per epoch, preprocessing), or an animal for its
-page (info, timeline of its sessions coloured by status, Copy all its names).
+Click a session name for its page (comment, neurons per area, running per epoch, preprocessing, plots), or an animal
+for its page (info, timeline of its sessions coloured by status, Copy all its names).
 
-## CSV format (for the code that writes them on the remote)
+## CSV format (for the code that writes them)
+
+`data/example/` shows the format with fake data.
 
 Plain comma-separated UTF-8 with a header row; column order doesn't matter, extra columns are ignored, and a missing
 column reads as blank. One row per session in `sessions.csv`, one row per animal in `animals.csv`.
@@ -95,9 +107,9 @@ ksort_uploaded, pyal_uploaded, comment, comment_same_as, flags
 
 ## Plots
 
-Put plot files on the remote in `plots/<session name>/` (or `plots/<animal>/` for animal-level plots) next to the
+Put plot files in the data path, in `plots/<session name>/` (or `plots/<animal>/` for animal-level plots) next to the
 CSVs, for example `<remote folder>/plots/M061_2025_03_06_14_00/01_raster_MOp.png`. **Pull sessions.command**
-copies the whole `plots/` folder with the CSVs (replacing the local copy). The session (or animal) page shows them
+copies the whole `plots/` folder with the CSVs when the data path is on another computer. The session (or animal) page shows them
 in file-name order, with the name as caption (`01_raster_MOp.png` → "raster MOp"); click one to enlarge.
 PNG, JPG, SVG, GIF and WebP are shown; PDF and HTML open in a new tab. The table marks sessions with plots (▦3),
 and `plots` / `no plots` filter them. Keep them small (PNG at ~100 dpi), since every pull copies them all.
