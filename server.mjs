@@ -44,19 +44,22 @@ async function fetchTab(link, tab) {
 }
 const SAFE = /^[^'"`$\;\n\r]+$/ // nothing the shell scripts could misread
 
-async function readConf() {
-  let text = ''
-  let path = ''
+async function confValues() {
+  const get = (text, k) => (text.match(new RegExp(`^${k}="([^"]*)"`, 'm')) || [])[1] || ''
   try {
-    text = await readFile(CONF, 'utf8')
-    path = (text.match(/^DATA_PATH="([^"]*)"/m) || [])[1] || ''
-  } catch {
-    try {
-      text = await readFile(OLD_CONF, 'utf8')
-      const get = (k) => (text.match(new RegExp(`^${k}="([^"]*)"`, 'm')) || [])[1] || ''
-      if (get('REMOTE_HOST')) path = `${get('REMOTE_HOST')}:${get('REMOTE_DIR')}`
-    } catch {}
-  }
+    const t = await readFile(CONF, 'utf8')
+    return { DATA_PATH: get(t, 'DATA_PATH'), EDIT_URL: get(t, 'EDIT_URL'), EDIT_TOKEN: get(t, 'EDIT_TOKEN') }
+  } catch {}
+  try {
+    const t = await readFile(OLD_CONF, 'utf8')
+    return { DATA_PATH: get(t, 'REMOTE_HOST') ? `${get(t, 'REMOTE_HOST')}:${get(t, 'REMOTE_DIR')}` : '', EDIT_URL: '', EDIT_TOKEN: '' }
+  } catch {}
+  return { DATA_PATH: '', EDIT_URL: '', EDIT_TOKEN: '' }
+}
+
+async function readConf() {
+  const v = await confValues()
+  const path = v.DATA_PATH
   const link = LINK.test(path)
   const m = link ? null : path.match(REMOTE)
   const remote = !!m
@@ -66,7 +69,10 @@ async function readConf() {
   if (local) {
     try { await stat(join(local, 'sessions.csv')) } catch { warning = `There is no sessions.csv in ${local} yet.` }
   }
-  return { path, remote, link, dir, exists: !!path, warning }
+  const sheet = link && SHEET.test(path)
+  // Editing: a local folder's CSVs are written directly; a Google Sheet through the owner's Apps Script web app
+  const editable = sheet ? !!(v.EDIT_URL && v.EDIT_TOKEN) : !!local
+  return { path, remote, link, sheet, dir, exists: !!path, warning, editable, editUrl: v.EDIT_URL, editToken: v.EDIT_TOKEN }
 }
 
 const expand = (p) => resolve(p.startsWith('~') ? homedir() + p.slice(1) : p)
@@ -83,15 +89,80 @@ async function source() {
 }
 const dataDir = async () => (await source()).dir || join(root, 'data', 'example')
 
-async function writeConf(path) {
-  path = path.trim()
-  if (path.length > 1) path = path.replace(/\/+$/, '')
-  const ok = SAFE.test(path) && (LINK.test(path) || REMOTE.test(path) || /^(\/|~\/|~$)/.test(path))
-  if (!ok) throw new Error('Write a Google Sheet link, a folder on this computer (/Users/me/metadata or ~/metadata) or on another one (user@host:/folder)')
-  const text = `# Where the CSVs live. Changed from the app's Settings page. Not in git.\n#   user@host:/folder   on another computer: "Pull sessions.command" copies it into data/\n#   /folder or ~/folder  on this computer: the app reads it directly\n#   https://docs.google.com/spreadsheets/d/...  a Google Sheet (tabs sessions, animals, plot_data)\nDATA_PATH="${path}"\n`
+async function writeConf(changes) {
+  const v = { ...(await confValues()) }
+  if ('path' in changes) {
+    let path = String(changes.path).trim()
+    if (path.length > 1) path = path.replace(/\/+$/, '')
+    const ok = SAFE.test(path) && (LINK.test(path) || REMOTE.test(path) || /^(\/|~\/|~$)/.test(path))
+    if (!ok) throw new Error('Write a Google Sheet link, a folder on this computer (/Users/me/metadata or ~/metadata) or on another one (user@host:/folder)')
+    v.DATA_PATH = path
+  }
+  if ('editUrl' in changes) {
+    const u = String(changes.editUrl).trim()
+    if (u && !(/^https:\/\/script\.google\.com\/[^\s"'`$\;]+$/.test(u))) throw new Error('The editing link should start with https://script.google.com/ (the web app link from Deploy)')
+    v.EDIT_URL = u
+  }
+  if ('editToken' in changes) {
+    const t = String(changes.editToken).trim()
+    if (t && !/^[\w-]{16,128}$/.test(t)) throw new Error('The key should be 16 to 128 letters, digits, - or _')
+    v.EDIT_TOKEN = t
+  }
+  const text = `# Where the CSVs live. Changed from the app's Settings page. Not in git.\n#   user@host:/folder   on another computer: "Pull sessions.command" copies it into data/\n#   /folder or ~/folder  on this computer: the app reads it directly\n#   https://docs.google.com/spreadsheets/d/...  a Google Sheet (tabs sessions, animals, plot_data)\nDATA_PATH="${v.DATA_PATH}"\n# Editing a Google Sheet from the app: the Apps Script web app link and its private key (keep both to yourself)\nEDIT_URL="${v.EDIT_URL}"\nEDIT_TOKEN="${v.EDIT_TOKEN}"\n`
   await writeFile(CONF + '.tmp', text)
   await rename(CONF + '.tmp', CONF)
   await unlink(OLD_CONF).catch(() => {}) // replaced by data.conf
+}
+
+// ------------------------------------------------------------------------------------------ editing
+
+const EDITABLE = /^(status|tags|task|timing|probes|run_free0|run_free1|run_perturb|MOs_check|VAL_check|bad_trials|cutoff_perc|histology|pose2d|bhv_uploaded|ksort_uploaded|pyal_uploaded|comment|[A-Za-z][\w]*_n|[a-z][a-z0-9_]*)$/
+const NOT_EDITABLE = new Set(['name', 'animal', 'date', 'comment_same_as', 'flags'])
+
+function parseCsv(text) {
+  const rows = []; let row = [], cell = '', q = false
+  text = text.replace(/^﻿/, '')
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (q) { if (c === '"' && text[i + 1] === '"') { cell += '"'; i++ } else if (c === '"') q = false; else cell += c }
+    else if (c === '"') q = true
+    else if (c === ',') { row.push(cell); cell = '' }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = '' }
+    else cell += c
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row) }
+  return rows.filter((r) => r.some((x) => x !== ''))
+}
+const csvCell = (v) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)
+
+/** Change cells of one session. changes = { column: value }. */
+async function editSession(name, changes) {
+  const c = await readConf()
+  if (!c.editable) throw new Error(c.remote ? 'This data lives on another computer: edit it there, then pull.' : c.sheet ? 'Editing the Sheet is not set up yet (Settings › Editing).' : 'Set a data path first.')
+  for (const [k, v] of Object.entries(changes)) {
+    if (NOT_EDITABLE.has(k) || !EDITABLE.test(k)) throw new Error(`${k} can't be edited here`)
+    if (typeof v !== 'string' || v.length > 5000) throw new Error(`bad value for ${k}`)
+  }
+  if (c.sheet) {
+    const r = await fetch(c.editUrl, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: JSON.stringify({ token: c.editToken, tab: 'sessions', name, changes }), redirect: 'follow' })
+    const text = await r.text()
+    let out; try { out = JSON.parse(text) } catch { throw new Error('the Sheet\'s editing script did not answer (check the web app link, and that it is deployed with access "Anyone")') }
+    if (out.error) throw new Error(`the Sheet said: ${out.error}`)
+    return
+  }
+  const file = join(expand(c.path), 'sessions.csv')
+  const rows = parseCsv(await readFile(file, 'utf8'))
+  const head = rows[0], ni = head.indexOf('name')
+  const row = rows.find((r, i) => i > 0 && (r[ni] || '').trim() === name)
+  if (!row) throw new Error(`no session called ${name}`)
+  for (const [k, v] of Object.entries(changes)) {
+    let i = head.indexOf(k)
+    if (i < 0) { head.push(k); i = head.length - 1 }
+    while (row.length < head.length) row.push('')
+    row[i] = v
+  }
+  await writeFile(file + '.tmp', rows.map((r) => head.map((_, i) => csvCell(r[i] ?? '')).join(',')).join('\n') + '\n')
+  await rename(file + '.tmp', file)
 }
 
 // <data folder>/plots/<session or animal name>/<files>  ->  { name: [files] }
@@ -134,19 +205,33 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/ja
 
 createServer(async (req, res) => {
   let path = decodeURIComponent(new URL(req.url, 'http://x').pathname)
+  if (path.startsWith('/api/') && !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host || '')) { res.writeHead(403).end(); return }
+  const sameOrigin = () => req.method === 'POST' && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(req.headers.origin || '') && /json/.test(req.headers['content-type'] || '')
+  if (path === '/api/edit') {
+    const json = (code, obj) => res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(obj))
+    if (!sameOrigin()) return json(403, { error: 'Not allowed' })
+    try {
+      const { name, changes } = JSON.parse(await readBody(req))
+      await editSession(String(name), changes || {})
+      return json(200, { ok: true })
+    } catch (e) { return json(400, { error: e.message }) }
+  }
+  if (path === '/api/sheet-script') {
+    const c = await readConf()
+    const text = (await readFile(join(root, 'sheet-editor.gs'), 'utf8')).replace('{{KEY}}', c.editToken || '')
+    res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }).end(text); return
+  }
   if (path === '/api/config') {
     const json = (code, obj) => res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(obj))
     if (req.method === 'GET') return json(200, await readConf())
     // Only this app's own page may change the settings (not some other web page open in the browser)
-    const origin = req.headers.origin || ''
-    if (req.method !== 'POST' || !/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin) || !/json/.test(req.headers['content-type'] || '')) return json(403, { error: 'Not allowed' })
+    if (!sameOrigin()) return json(403, { error: 'Not allowed' })
     try {
-      const { path: p } = JSON.parse(await readBody(req))
-      await writeConf(String(p || ''))
+      await writeConf(JSON.parse(await readBody(req)) || {})
       return json(200, await readConf())
     } catch (e) { return json(400, { error: e.message }) }
   }
-  if (path === '/api/status') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ stale })); return }
+  if (path === '/api/status') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ stale, editable: (await readConf()).editable })); return }
   if (path === '/api/plots') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(await plots())); return }
   if (path.startsWith('/data/') && TABS[path.slice(6)]) {
     const src = await source()
@@ -164,7 +249,7 @@ createServer(async (req, res) => {
   // /data/... comes from the data folder (see data.conf), everything else from this folder
   const base = path.startsWith('/data/') ? await dataDir() : root
   const file = normalize(join(base, path.startsWith('/data/') ? path.slice(5) : path))
-  if (!file.startsWith(base.endsWith(sep) ? base : base + sep) || (base === root && (/[\\/]tools[\\/]/.test(file) || /\.conf$/.test(file)))) { res.writeHead(403).end(); return }
+  if (!file.startsWith(base.endsWith(sep) ? base : base + sep) || (base === root && (/[\\/]tools[\\/]/.test(file) || /\.(conf|gs)$/.test(file)))) { res.writeHead(403).end(); return }
   try {
     const body = await readFile(file)
     const { mtime } = await stat(file)

@@ -38,6 +38,14 @@ function parseCsv(text) {
   return body.map((r) => Object.fromEntries(head.map((h, i) => [h, r[i] ?? ''])))
 }
 
+// CSV strings -> numbers where the column is numeric, and the tag list
+function typed(s) {
+  for (const k of NUMS) s[k] = s[k] === '' || s[k] === null || s[k] === undefined ? null : Number(s[k])
+  if (s.cutoff_perc !== '' && s.cutoff_perc !== 'bimodal' && s.cutoff_perc !== null) s.cutoff_perc = Number(s.cutoff_perc)
+  s.tagList = s.tags ? String(s.tags).split(';').map((t) => t.trim()).filter(Boolean) : []
+  return s
+}
+
 async function load() {
   const get = async (f) => {
     const r = await fetch(`data/${f}`, { cache: 'no-store' })
@@ -58,10 +66,7 @@ async function load() {
   COLS.splice(COLS.findIndex(([k]) => k === 'prep'), 0, ...AREAS.filter((a) => !BASE_AREAS.includes(a)).map((a) => [`${a}_n`, a]))
   state.sessions = sessions.map((s) => {
     s.plotCount = (plots[s.name] || []).length + new Set((state.charts.get(s.name) || []).map((p) => p.plot)).size
-    for (const k of NUMS) s[k] = s[k] === '' ? null : Number(s[k])
-    if (s.cutoff_perc !== '' && s.cutoff_perc !== 'bimodal') s.cutoff_perc = Number(s.cutoff_perc)
-    s.tagList = s.tags ? s.tags.split(';').map((t) => t.trim()) : []
-    return s
+    return typed(s)
   })
   for (const a of animals) state.animals.set(a.name, { ...a, tagList: a.tags ? a.tags.split(';').map((t) => t.trim()) : [] })
 }
@@ -237,6 +242,7 @@ async function copyNames(names) {
 // ------------------------------------------------------------------------------------------ views
 
 function viewSessions() {
+  if (state.loadError) { $('#chips').innerHTML = ''; $('#main').innerHTML = `<div class="flagbox">Could not read the data: ${state.loadError}</div>`; return }
   const shown = state.sessions.filter((s) => matches(state.filters, s))
   const picked = sorted(shown).filter((s) => !state.unchecked.has(s.name)).map((s) => s.name)
   $('#chips').innerHTML = chips()
@@ -347,12 +353,73 @@ function bars(s) {
   }).join('')
 }
 
+// ------------------------------------------------------------------------------------------ editing
+
+const sv = (v) => (v === null || v === undefined ? '' : String(v))
+function editSessionForm(s) {
+  const ynSel = (k, opts = [['', '–'], ['yes', 'yes'], ['no', 'no']]) => `<select name="${k}">${opts.map(([v, t]) => `<option value="${v}" ${sv(s[k]) === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`
+  const text = (k, w = '') => `<input name="${k}" value="${esc(sv(s[k]))}" ${w}>`
+  const field = (label, input) => `<label class="ef"><span>${label}</span>${input}</label>`
+  const known = new Set(['name', 'animal', 'date', 'comment_same_as', 'flags', 'tagList', 'plotCount'])
+  const extra = EXTRA.filter((e) => !known.has(e.name))
+  $('#main').innerHTML = `
+    <div class="crumbs"><a href="#/">Sessions</a> › <a href="#/animal/${esc(s.animal)}">${esc(s.animal)}</a> › Edit session</div>
+    <form class="editsession" data-edit-form="${esc(s.name)}">
+      <div class="titlerow"><h1 class="mono">${esc(s.name)}</h1><span class="grow"></span>
+        <button type="button" data-cancel-edit>Cancel</button><button class="primary" type="submit">Save</button></div>
+      <p id="editmsg" class="small"></p>
+      <h2>Running</h2>
+      <div class="efrow">${EPOCHS.map((e) => field(e, ynSel(`run_${e}`))).join('')}</div>
+      <h2>Session</h2>
+      <div class="efrow">
+        ${field('Status', `<select name="status">${STATUSES.map((v) => `<option value="${v}" ${s.status === v ? 'selected' : ''}>${v === 'unrated' ? '? (unrated)' : v}</option>`).join('')}</select>`)}
+        ${field('Tags <span class="dim">(a; b)</span>', text('tags'))}
+        ${field('Task', text('task', 'size="8"'))}${field('Timing', text('timing', 'size="9" placeholder="10-50-10"'))}
+        ${field('Probes', text('probes', 'size="3"'))}${field('Bad trials', text('bad_trials', 'size="6"'))}${field('Cutoff perc', text('cutoff_perc', 'size="7"'))}
+      </div>
+      <h2>Neurons per area</h2>
+      <div class="efrow">${AREAS.map((a) => field(a, text(`${a}_n`, 'size="5" inputmode="numeric"'))).join('')}</div>
+      <h2>Checks</h2>
+      <div class="efrow">
+        ${field('MOs?', ynSel('MOs_check', [['', '–'], ['yes', 'yes'], ['no', 'no'], ['tbc', 'tbc']]))}${field('VAL?', ynSel('VAL_check', [['', '–'], ['yes', 'yes'], ['no', 'no'], ['tbc', 'tbc']]))}
+        ${field('Histology', ynSel('histology'))}${field('2d pose', ynSel('pose2d'))}
+        ${Object.entries(PREP).map(([p, f]) => field(`${p} uploaded`, ynSel(f))).join('')}
+      </div>
+      ${extra.length ? `<h2>More</h2><div class="efrow">${extra.map((e) => field(esc(e.name), text(e.name))).join('')}</div>` : ''}
+      <h2>Comment</h2>
+      <textarea name="comment" rows="4">${esc(sv(s.comment))}</textarea>
+    </form>`
+}
+
+async function saveSession(form) {
+  const name = form.dataset.editForm
+  const s = state.sessions.find((x) => x.name === name)
+  const changes = {}
+  for (const el of form.elements) {
+    if (!el.name) continue
+    const v = el.value.trim()
+    if (v !== sv(s[el.name]).trim()) changes[el.name] = v
+  }
+  for (const k of [...NUMS, 'cutoff_perc']) if (k in changes && changes[k] !== '' && !(k === 'cutoff_perc' && changes[k] === 'bimodal') && Number.isNaN(Number(changes[k]))) return ($('#editmsg').className = 'small bad', $('#editmsg').textContent = `${k} should be a number`)
+  if (!Object.keys(changes).length) { state.editingSession = null; route(); return }
+  $('#editmsg').className = 'small dim'; $('#editmsg').textContent = 'Saving…'
+  try {
+    const r = await fetch('api/edit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, changes }) })
+    const out = await r.json()
+    if (!r.ok) throw new Error(out.error || r.status)
+    Object.assign(s, changes); typed(s)
+    state.editingSession = null; route()
+    toast(`Saved ${Object.keys(changes).length} change${Object.keys(changes).length > 1 ? 's' : ''}.`)
+  } catch (err) { $('#editmsg').className = 'small bad'; $('#editmsg').textContent = `Not saved: ${err.message}` }
+}
+
 function viewSession(name) {
   const s = state.sessions.find((x) => x.name === name)
   $('#chips').innerHTML = ''
   if (!s) { $('#main').innerHTML = `<div class="crumbs"><a href="#/">Sessions</a></div><p>No session called ${esc(name)}.</p>`; return }
   const sib = state.sessions.filter((x) => x.animal === s.animal).sort((a, b) => (a.date + a.name < b.date + b.name ? -1 : 1))
   const i = sib.indexOf(s), prev = sib[i - 1], next = sib[i + 1]
+  if (state.editingSession === s.name) return editSessionForm(s)
   const row = (k, v) => `<tr><th>${k}</th><td>${v}</td></tr>`
   const ynText = (v) => (v === 'yes' ? 'yes' : v === 'no' ? 'no' : v === 'tbc' ? 'to be confirmed' : '<span class="dim">not recorded</span>')
   $('#main').innerHTML = `
@@ -360,6 +427,7 @@ function viewSession(name) {
     <div class="titlerow"><h1 class="mono">${esc(s.name)}</h1>${statusPill(s.status)}<span class="grow"></span>
       ${prev ? `<a class="btn" href="#/session/${encodeURIComponent(prev.name)}" title="${esc(prev.name)}">‹ previous</a>` : ''}
       ${next ? `<a class="btn" href="#/session/${encodeURIComponent(next.name)}" title="${esc(next.name)}">next ›</a>` : ''}
+      ${state.editable ? `<button data-edit-session="${esc(s.name)}" title="Change this session's data">Edit</button>` : ''}
       <button class="primary" data-copy-one="${esc(s.name)}">Copy name</button></div>
     ${s.flags ? `<div class="flagbox">Notes from the import: ${esc(s.flags)}</div>` : ''}
     <div class="cols">
@@ -400,6 +468,39 @@ const modeText = (c) => !c.exists ? '' : c.link
   ? 'On another computer: double-click <b>Pull sessions.command</b> in the app folder to copy it here, then refresh this page.'
   : 'On this computer: the app reads it directly, so there is nothing to pull. Just refresh the page.'
 
+const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'[b & 63]).join('')
+
+function editingSection(conf) {
+  if (!conf.exists) return '<p class="dim small">Set a data path first.</p>'
+  if (conf.remote) return '<p class="dim small">The data lives on another computer: edit it there (or with code), then pull. Editing from the app works for a folder on this computer or a Google Sheet.</p>'
+  if (!conf.sheet && conf.link) return '<p class="dim small">This link can only be read.</p>'
+  if (!conf.sheet) return '<p class="small">On: the <b>Edit</b> button on a session page writes straight into <span class="mono">sessions.csv</span> in your data folder.</p>'
+  const key = conf.editToken || newKey()
+  return `<form class="settings" data-editing>
+    <p class="small">${conf.editable ? '<b class="ok">On.</b> The <b>Edit</b> button on a session page changes the Sheet.' : 'Off. Set it up once (about 3 minutes) to get an <b>Edit</b> button on session pages that changes the Sheet. Only this computer can edit: other people using the link stay read-only.'}</p>
+    <ol class="small steps">
+      <li>Your private key (keep it to yourself): <input name="editToken" value="${esc(key)}" class="mono" size="34" readonly> <button type="button" data-new-key>New key</button></li>
+      <li><button type="button" data-copy-script>Copy the script</button> (it has the key in it).</li>
+      <li>In the Sheet: <b>Extensions › Apps Script</b>. Replace everything there with the script, and save.</li>
+      <li><b>Deploy › New deployment</b>, gear icon › <b>Web app</b>. Execute as: <b>Me</b>. Who has access: <b>Anyone</b>. Deploy, allow access, and copy the <b>Web app URL</b>.</li>
+      <li>Paste it here: <input name="editUrl" value="${esc(conf.editUrl || '')}" placeholder="https://script.google.com/macros/s/…/exec" size="46"> <button class="primary" type="submit">Save</button></li>
+    </ol>
+    <p id="editingmsg" class="small"></p>
+    <p class="dim small">If you press New key, copy the script again, replace it in Apps Script, and use Deploy › Manage deployments › edit › New version.</p>
+  </form>`
+}
+
+async function saveEditing(form) {
+  const msg = $('#editingmsg')
+  try {
+    const r = await fetch('api/config', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ editUrl: form.editUrl.value, editToken: form.editToken.value }) })
+    const out = await r.json()
+    if (!r.ok) throw new Error(out.error || r.status)
+    state.editable = out.editable
+    msg.className = 'small ok'; msg.textContent = out.editable ? 'Saved. Session pages now have an Edit button.' : 'Saved.'
+  } catch (err) { msg.className = 'small bad'; msg.textContent = `Not saved: ${err.message}` }
+}
+
 async function viewSettings() {
   $('#chips').innerHTML = ''
   let conf = { path: '', exists: false }
@@ -408,13 +509,15 @@ async function viewSettings() {
     <div class="crumbs"><a href="#/">Sessions</a> › Settings</div>
     <h1>Settings</h1>
     <form class="settings" data-settings>
-      <label for="addr"><b>Data path</b> <span class="dim">(the folder with sessions.csv, animals.csv and plots/)</span></label>
+      <label for="addr"><b>Data path</b> <span class="dim">(where sessions, animals and plot data live)</span></label>
       <div class="row"><input id="addr" name="path" spellcheck="false" placeholder="~/metadata   or   user@host:/folder" value="${esc(conf.path)}"><button class="primary" type="submit">Save</button></div>
-      <p class="dim small">A folder on this computer (<span class="mono">/Users/me/metadata</span> or <span class="mono">~/metadata</span>), or on another
+      <p class="dim small">A Google Sheet link, a folder on this computer (<span class="mono">/Users/me/metadata</span> or <span class="mono">~/metadata</span>), or on another
         computer as <span class="mono">user@host:/folder</span>. Saved in <span class="mono">data.conf</span> in the app folder (not in git).</p>
       <p id="savemode" class="small">${modeText(conf)}</p>
       <p id="savemsg" class="small ${conf.warning ? 'bad' : ''}">${esc(conf.warning || '')}</p>
     </form>
+    <h2>Editing</h2>
+    ${editingSection(conf)}
     <h2>Prompt for Claude Code</h2>
     <p class="dim small">Paste this into Claude Code on the computer that writes the CSVs, so it knows what these files are and how to add neuron counts, columns and plots.</p>
     <div class="bar"><button class="primary" data-copy-prompt>Copy prompt</button></div>
@@ -464,6 +567,15 @@ function wire() {
     else if (d.checkall !== undefined) { const shown = state.sessions.filter((s) => matches(state.filters, s)); shown.forEach((s) => (t.checked ? state.unchecked.delete(s.name) : state.unchecked.add(s.name))); viewSessions() }
     else if (d.copy !== undefined || d.copyThese !== undefined) copyNames(JSON.parse($('#main').dataset.picked || '[]'))
     else if (d.copyOne) copyNames([d.copyOne])
+    else if (d.newKey !== undefined) { t.form.editToken.value = newKey(); toast('New key: copy the script again and save.') }
+    else if (d.copyScript !== undefined) {
+      // save the key first, so the script and the app agree
+      const form = t.form
+      fetch('api/config', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ editToken: form.editToken.value }) })
+        .then(() => fetch('api/sheet-script', { cache: 'no-store' })).then((r) => r.text()).then(copyText).then((ok) => toast(ok ? 'Script copied (with your key).' : 'Could not copy the script.'))
+    }
+    else if (d.editSession) { state.editingSession = d.editSession; route() }
+    else if (d.cancelEdit !== undefined) { state.editingSession = null; route() }
     else if (d.copyPrompt !== undefined) copyText($('#prompt').value).then((ok) => toast(ok ? 'Prompt copied.' : 'Select the text and copy it.'))
     else if (d.remove) { state.editing = null; setFilters(state.filters.filter((_, i) => i !== +d.remove)); viewSessions() }
     else if (d.edit) { state.editing = state.editing === +d.edit ? null : +d.edit; viewSessions() }
@@ -475,6 +587,8 @@ function wire() {
   })
 
   document.addEventListener('submit', async (e) => {
+    if (e.target.matches('[data-edit-form]')) { e.preventDefault(); saveSession(e.target); return }
+    if (e.target.matches('[data-editing]')) { e.preventDefault(); saveEditing(e.target); return }
     if (e.target.matches('[data-settings]')) {
       e.preventDefault()
       const msg = $('#savemsg')
@@ -498,18 +612,25 @@ function wire() {
   document.addEventListener('change', (e) => {
     if (e.target.name === 'format' && !e.target.closest('form')) { state.format = e.target.value; localStorage.setItem('ss.format', state.format); route() }
   })
-  window.addEventListener('hashchange', () => { state.editing = null; route(); window.scrollTo(0, 0) })
+  window.addEventListener('hashchange', () => { state.editing = null; state.editingSession = null; route(); window.scrollTo(0, 0) })
 }
 
 load().then(() => {
   state.filters = parseQuery(state.query)
   wire(); route()
   fetch('api/status', { cache: 'no-store' }).then((r) => r.json()).then((st) => {
+    state.editable = !!st.editable && !state.example
+    if (state.editable && document.body.dataset.view === 'session') route()
     if (st.stale) document.body.insertAdjacentHTML('afterbegin', '<div class="examplebar">The app was updated: restart it (Ctrl+C and <b>./start.sh</b> again, or run <b>Install login item.command</b>) to use the new version.</div>')
   }).catch(() => {})
   if (state.example) document.body.insertAdjacentHTML('afterbegin', '<div class="examplebar">Showing <b>example data</b> (fake sessions). Set your data path in <a href="#/settings">Settings</a> (if it is on another computer, then run Pull sessions.command).</div>')
   if (state.live) $('#pulled').textContent = 'Live from the data link'
   else if (state.pulled && !state.example) $('#pulled').textContent = `Data from ${state.pulled.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`
 }).catch((err) => {
-  $('#main').innerHTML = `<div class="flagbox">Could not read the data: ${esc(err.message)}. Start the app (<code>./start.sh</code> or <code>node server.mjs</code> in this folder) and open the address it prints; opening index.html directly does not work.</div>`
+  // Still let Settings open, so a wrong data path can be fixed
+  state.loadError = location.protocol === 'file:'
+    ? 'Start the app (<code>./start.sh</code> or <code>node server.mjs</code> in this folder) and open the address it prints; opening index.html directly does not work.'
+    : `${esc(err.message)}. Check the data path in <a href="#/settings">Settings</a>, then refresh the page.`
+  try { wire() } catch {}
+  route()
 })

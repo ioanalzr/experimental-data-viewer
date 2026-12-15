@@ -122,6 +122,20 @@ Code on another computer can write to the Sheet with `gspread` and a Google serv
 the service account's e-mail as Editor). Write values as text: `ws.update(rows, value_input_option='RAW')` with
 every value a string.
 
+## Editing from the app
+
+A session page has an **Edit** button (running per epoch, status, tags, neuron counts, checks, comment, and any
+added columns) when the data can be written from this computer:
+
+- **a folder on this computer**: it writes `sessions.csv` there directly;
+- **a Google Sheet**: after a one-time setup in **Settings › Editing**. The app gives you a small Apps Script with a
+  private key in it. You paste it into the Sheet (Extensions › Apps Script) and deploy it as a web app, then paste
+  its link back into Settings. The key and link are stored only in your `data.conf`, so people who only have the
+  Sheet link stay read-only.
+- data pulled from another computer can't be edited here: change it there, then pull.
+
+Google can take a few seconds to show an edit in the link the app reads; the page shows your change straight away.
+
 ## Charts from plot_data
 
 `plot_data` (a Sheet tab, or `plot_data.csv` next to the other CSVs) holds the numbers for small charts that the app

@@ -144,3 +144,10 @@ a.theme { text-decoration: none; color: var(--dim); }
 .chart .ctitle { margin: 0 0 4px; font-weight: 600; color: var(--text); }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11.5px; color: var(--text2); margin-top: 4px; }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.editsession h2 { margin-top: 14px; }
+.efrow { display: flex; flex-wrap: wrap; gap: 10px 16px; }
+.ef { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--dim); }
+.ef input, .ef select { font-size: 13px; }
+.editsession textarea { width: 100%; max-width: 760px; background: var(--bg); color: var(--text); border: 1px solid var(--line2); border-radius: 6px; padding: 6px 8px; font: inherit; }
+.steps { padding-left: 18px; line-height: 2; }
+.steps input { font-size: 12px; }
