@@ -40,13 +40,16 @@ function parseCsv(text) {
 
 async function load() {
   const get = async (f) => {
-    const r = await fetch(`data/${f}`, { cache: 'no-store' }); if (!r.ok) throw new Error(`data/${f}: ${r.status}`)
+    const r = await fetch(`data/${f}`, { cache: 'no-store' })
+    if (!r.ok) { if (f === 'plot_data.csv') return []; throw new Error((await r.text().catch(() => '')) || `data/${f}: ${r.status}`) }
     if (f === 'sessions.csv' && r.headers.get('last-modified')) state.pulled = new Date(r.headers.get('last-modified'))
-    if (f === 'sessions.csv') state.example = r.headers.get('x-example-data') === '1'
+    if (f === 'sessions.csv') { state.example = r.headers.get('x-example-data') === '1'; state.live = r.headers.get('x-data-link') === '1' }
     return parseCsv(await r.text())
   }
-  const [sessions, animals, plots] = await Promise.all([get('sessions.csv'), get('animals.csv'), fetch('api/plots', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}))])
+  const [sessions, animals, plotData, plots] = await Promise.all([get('sessions.csv'), get('animals.csv'), get('plot_data.csv').catch(() => []), fetch('api/plots', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}))])
   state.plots = plots
+  state.charts = new Map()
+  for (const p of plotData) { if (!p.session) continue; if (!state.charts.has(p.session)) state.charts.set(p.session, []); state.charts.get(p.session).push(p) }
   const cols = sessions.length ? Object.keys(sessions[0]) : []
   for (const c of cols) if (/^(.+)_n$/.test(c) && !AREAS.includes(c.slice(0, -2))) AREAS.push(c.slice(0, -2))
   EXTRA = cols.filter((c) => !KNOWN.has(c) && !/_n$/.test(c)).map((name) => ({ name, numeric: sessions.some((s) => s[name] !== '') && sessions.every((s) => s[name] === '' || isNum(s[name])) }))
@@ -54,7 +57,7 @@ async function load() {
   setColumns({ areas: AREAS.filter((a) => !BASE_AREAS.includes(a)), extra: EXTRA })
   COLS.splice(COLS.findIndex(([k]) => k === 'prep'), 0, ...AREAS.filter((a) => !BASE_AREAS.includes(a)).map((a) => [`${a}_n`, a]))
   state.sessions = sessions.map((s) => {
-    s.plotCount = (plots[s.name] || []).length
+    s.plotCount = (plots[s.name] || []).length + new Set((state.charts.get(s.name) || []).map((p) => p.plot)).size
     for (const k of NUMS) s[k] = s[k] === '' ? null : Number(s[k])
     if (s.cutoff_perc !== '' && s.cutoff_perc !== 'bimodal') s.cutoff_perc = Number(s.cutoff_perc)
     s.tagList = s.tags ? s.tags.split(';').map((t) => t.trim()) : []
@@ -270,12 +273,59 @@ function viewAnimal(name) {
     </div>
     ${dates.length ? `<div class="timeline"><div class="tl-line">${dots}</div><div class="tl-ends mono"><span>${dates[0]}</span><span>${dates.at(-1)}</span></div></div>` : ''}
     <div class="bar"><span class="grow"></span><button data-filter-animal="${esc(name)}">Filter the table by ${esc(name)}</button><button class="primary" data-copy-these>Copy ${list.length} names</button></div>
-    ${gallery(name)}
+    ${charts(name)}${gallery(name)}
     ${list.length ? table(list, { select: false }) : '<p class="dim">No sessions recorded for this animal.</p>'}`
   $('#main').dataset.picked = JSON.stringify(sorted(list).map((s) => s.name))
 }
 
 const caption = (f) => f.replace(/\.[^.]+$/, '').replace(/^\d+[_ -]+/, '').replace(/_/g, ' ')
+// plot_data rows (session, plot, series, x, y, type) -> small SVG charts, one per plot name
+const PALETTE = ['var(--blue)', 'var(--accent)', 'var(--green)', 'var(--violet)', 'var(--red)', 'var(--dim)']
+function charts(name) {
+  const rows = state.charts?.get(name) || []
+  if (!rows.length) return ''
+  const byPlot = new Map()
+  for (const r of rows) { if (!byPlot.has(r.plot)) byPlot.set(r.plot, []); byPlot.get(r.plot).push(r) }
+  return `<h2>Charts</h2><div class="plots">${[...byPlot].map(([plot, pts]) => `<figure class="plot chart"><figcaption class="ctitle">${esc(plot || 'Untitled')}</figcaption>${chart(pts)}</figure>`).join('')}</div>`
+}
+
+function chart(pts) {
+  const W = 320, H = 190, L = 40, R = 10, T = 10, B = 26
+  const type = (pts.find((p) => p.type)?.type || '').toLowerCase()
+  const numX = pts.every((p) => p.x !== '' && !Number.isNaN(Number(p.x)))
+  const bar = type === 'bar' || (!numX && type !== 'line' && type !== 'scatter')
+  const series = [...new Set(pts.map((p) => p.series || ''))]
+  const ys = pts.map((p) => Number(p.y)).filter((v) => !Number.isNaN(v))
+  if (!ys.length) return '<p class="dim small">No numbers to draw.</p>'
+  let y0 = Math.min(0, ...ys), y1 = Math.max(...ys); if (y1 === y0) y1 = y0 + 1
+  const sy = (v) => T + (H - T - B) * (1 - (v - y0) / (y1 - y0))
+  const fmt = (v) => (Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 1 ? +v.toFixed(2) : +v.toPrecision(2))
+  let marks = '', xaxis = ''
+  if (bar) {
+    const cats = [...new Set(pts.map((p) => p.x))]
+    const band = (W - L - R) / cats.length, bw = Math.max(2, (band * 0.8) / series.length)
+    pts.forEach((p) => {
+      const i = cats.indexOf(p.x), j = series.indexOf(p.series || ''), v = Number(p.y)
+      if (Number.isNaN(v)) return
+      const x = L + i * band + band * 0.1 + j * bw, y = sy(Math.max(v, 0)), h = Math.abs(sy(v) - sy(0))
+      marks += `<rect x="${x}" y="${y}" width="${bw - 1}" height="${Math.max(h, 0.5)}" fill="${PALETTE[j % 6]}"><title>${esc(p.series ? p.series + ' · ' : '')}${esc(p.x)}: ${esc(p.y)}</title></rect>`
+    })
+    xaxis = cats.map((c, i) => `<text x="${L + (i + 0.5) * band}" y="${H - 8}" text-anchor="middle">${esc(String(c).slice(0, 10))}</text>`).join('')
+  } else {
+    const xs = pts.map((p) => Number(p.x)); let x0 = Math.min(...xs), x1 = Math.max(...xs); if (x1 === x0) x1 = x0 + 1
+    const sx = (v) => L + (W - L - R) * ((v - x0) / (x1 - x0))
+    series.forEach((ser, j) => {
+      const sp = pts.filter((p) => (p.series || '') === ser && !Number.isNaN(Number(p.y))).sort((a, b) => a.x - b.x)
+      if (type !== 'scatter') marks += `<polyline fill="none" stroke="${PALETTE[j % 6]}" stroke-width="1.6" points="${sp.map((p) => `${sx(+p.x)},${sy(+p.y)}`).join(' ')}"/>`
+      marks += sp.map((p) => `<circle cx="${sx(+p.x)}" cy="${sy(+p.y)}" r="${type === 'scatter' ? 3 : 2}" fill="${PALETTE[j % 6]}"><title>${esc(ser ? ser + ' · ' : '')}x ${esc(p.x)}, y ${esc(p.y)}</title></circle>`).join('')
+    })
+    xaxis = [x0, (x0 + x1) / 2, x1].map((v) => `<text x="${sx(v)}" y="${H - 8}" text-anchor="middle">${fmt(v)}</text>`).join('')
+  }
+  const yaxis = [y0, (y0 + y1) / 2, y1].map((v) => `<text x="${L - 5}" y="${sy(v) + 3}" text-anchor="end">${fmt(v)}</text><line x1="${L}" x2="${W - R}" y1="${sy(v)}" y2="${sy(v)}" class="grid"/>`).join('')
+  const legend = series.length > 1 || series[0] ? `<div class="legend">${series.map((s, j) => `<span><i style="background:${PALETTE[j % 6]}"></i>${esc(s || '–')}</span>`).join('')}</div>` : ''
+  return `<svg viewBox="0 0 ${W} ${H}" class="svgchart">${yaxis}<line x1="${L}" x2="${W - R}" y1="${sy(y0 > 0 ? y0 : 0)}" y2="${sy(y0 > 0 ? y0 : 0)}" class="axis"/>${marks}${xaxis}</svg>${legend}`
+}
+
 function gallery(name) {
   const files = state.plots?.[name] || []
   if (!files.length) return ''
@@ -340,11 +390,13 @@ function viewSession(name) {
         ${extraRows(s)}
       </div>
     </div>
-    ${gallery(s.name)}`
+    ${charts(s.name)}${gallery(s.name)}`
 }
 
 const fillPrompt = (t, dir) => t.replace(/^<!--[\s\S]*?-->\s*/, '').replaceAll('{{DATA_DIR}}', dir || '<the folder with the CSVs>')
-const modeText = (c) => !c.exists ? '' : c.remote
+const modeText = (c) => !c.exists ? '' : c.link
+  ? 'A link: the app reads it live each time you refresh the page. For a Google Sheet, share it as “Anyone with the link can view”.'
+  : c.remote
   ? 'On another computer: double-click <b>Pull sessions.command</b> in the app folder to copy it here, then refresh this page.'
   : 'On this computer: the app reads it directly, so there is nothing to pull. Just refresh the page.'
 
@@ -453,7 +505,8 @@ load().then(() => {
   state.filters = parseQuery(state.query)
   wire(); route()
   if (state.example) document.body.insertAdjacentHTML('afterbegin', '<div class="examplebar">Showing <b>example data</b> (fake sessions). Set your data path in <a href="#/settings">Settings</a> (if it is on another computer, then run Pull sessions.command).</div>')
-  if (state.pulled && !state.example) $('#pulled').textContent = `Data from ${state.pulled.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`
+  if (state.live) $('#pulled').textContent = 'Live from the data link'
+  else if (state.pulled && !state.example) $('#pulled').textContent = `Data from ${state.pulled.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`
 }).catch((err) => {
   $('#main').innerHTML = `<div class="flagbox">Could not read the data: ${esc(err.message)}. Start the app (<code>./start.sh</code> or <code>node server.mjs</code> in this folder) and open the address it prints; opening index.html directly does not work.</div>`
 })

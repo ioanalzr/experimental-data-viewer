@@ -21,6 +21,8 @@ It opens with **example data** (fake sessions in `data/example/`) so you can try
    - a folder on another computer: `user@host:/folder`. Double-click **Pull sessions.command** and type your
      password to copy it into `data/`, and again whenever the data changes there.
 
+   - a **Google Sheet** link (see below). The app reads it live; nothing to pull, no password.
+
    The path is saved in `data.conf` (not in git; `data.conf.example` is the template if you'd rather write it by hand).
 2. Double-click **Install login item.command**. The app then runs by itself whenever you log in. If you move the
    folder, run it again.
@@ -78,6 +80,32 @@ your current copy is kept.
 
 Click a session name for its page (comment, neurons per area, running per epoch, preprocessing, plots), or an animal
 for its page (info, timeline of its sessions coloured by status, Copy all its names).
+
+## Google Sheet as the data path
+
+1. The Sheet needs three tabs named exactly `sessions`, `animals` and `plot_data`, each with its header in row 1
+   (the columns below). Format all cells as **plain text** (Format › Number › Plain text), so that a column mixing
+   numbers and words (like `cutoff_perc` with `bimodal`) is read correctly.
+2. Share it as **Anyone with the link › Viewer**. Anyone who has the link can read it, so keep it to metadata.
+3. Paste the Sheet's normal link (`https://docs.google.com/spreadsheets/d/…/edit`) into Settings.
+
+The link is stored only in `data.conf` on each computer, never in the repo. Each person using the app pastes it once.
+
+Code on another computer can write to the Sheet with `gspread` and a Google service account (share the Sheet with
+the service account's e-mail as Editor). Write values as text: `ws.update(rows, value_input_option='RAW')` with
+every value a string.
+
+## Charts from plot_data
+
+`plot_data` (a Sheet tab, or `plot_data.csv` next to the other CSVs) holds the numbers for small charts that the app
+draws itself on the session or animal page, one row per point:
+
+| session | plot | series | x | y | type |
+| --- | --- | --- | --- | --- | --- |
+| a session name (or an animal) | chart title | line/colour within the chart (optional) | number, or a category for bars | number | `line` (default for numeric x), `bar` (default for words), or `scatter` |
+
+Hover a point or bar to see its value. Keep it to summary numbers (per trial, per epoch, per area): thousands of
+points per session belong in image plots (`plots/` folder, not available for a Sheet).
 
 ## CSV format (for the code that writes them)
 

@@ -18,6 +18,30 @@ const PLOT = /\.(png|jpe?g|svg|gif|webp|pdf|html?)$/i
 const CONF = join(root, 'data.conf')
 const OLD_CONF = join(root, 'remote.conf')
 const REMOTE = /^([\w.-]+@[\w.-]+):(\/.*)$/
+const LINK = /^https?:\/\//i
+const SHEET = /docs\.google\.com\/spreadsheets\/d\/([\w-]+)/
+const TABS = { 'sessions.csv': 'sessions', 'animals.csv': 'animals', 'plot_data.csv': 'plot_data' }
+const FIRST_COLUMN = { sessions: 'name', animals: 'name', plot_data: 'session' }
+
+// A link data path: a Google Sheet (any link to it; tabs sessions, animals, plot_data, shared as "anyone with the
+// link can view") or any web folder that has sessions.csv, animals.csv and plot_data.csv.
+function tabUrl(link, tab) {
+  const m = link.match(SHEET)
+  if (m) return `https://docs.google.com/spreadsheets/d/${m[1]}/gviz/tq?tqx=out:csv&headers=1&sheet=${encodeURIComponent(tab)}`
+  return `${link.replace(/[?#].*$/, '').replace(/\/+$/, '')}/${tab}.csv`
+}
+
+async function fetchTab(link, tab) {
+  const r = await fetch(tabUrl(link, tab), { redirect: 'follow' })
+  if (r.status === 404 && tab === 'plot_data') return null
+  if (!r.ok) throw new Error(`the link answered ${r.status}${SHEET.test(link) ? ' (is the Sheet shared as "Anyone with the link"?)' : ''}`)
+  const text = await r.text()
+  if (/^\s*<(!doctype|html)/i.test(text)) throw new Error('the link gave a web page, not CSV (is the Sheet shared as "Anyone with the link"?)')
+  // Google returns the first tab when a tab name doesn't exist: check it is the tab we asked for
+  const first = text.replace(/^\uFEFF/, '').split(/\r?\n/, 1)[0].split(',')[0].replace(/"/g, '').trim()
+  if (first !== FIRST_COLUMN[tab]) return null
+  return text
+}
 const SAFE = /^[^'"`$\;\n\r]+$/ // nothing the shell scripts could misread
 
 async function readConf() {
@@ -33,15 +57,16 @@ async function readConf() {
       if (get('REMOTE_HOST')) path = `${get('REMOTE_HOST')}:${get('REMOTE_DIR')}`
     } catch {}
   }
-  const m = path.match(REMOTE)
+  const link = LINK.test(path)
+  const m = link ? null : path.match(REMOTE)
   const remote = !!m
-  const dir = m ? m[2] : path
-  const local = !remote && path ? expand(path) : ''
+  const dir = m ? m[2] : link ? '' : path
+  const local = !remote && !link && path ? expand(path) : ''
   let warning = ''
   if (local) {
     try { await stat(join(local, 'sessions.csv')) } catch { warning = `There is no sessions.csv in ${local} yet.` }
   }
-  return { path, remote, dir, exists: !!path, warning }
+  return { path, remote, link, dir, exists: !!path, warning }
 }
 
 const expand = (p) => resolve(p.startsWith('~') ? homedir() + p.slice(1) : p)
@@ -50,19 +75,20 @@ const expand = (p) => resolve(p.startsWith('~') ? homedir() + p.slice(1) : p)
  *  until a data path is set, or until the first pull from another computer. */
 async function source() {
   const c = await readConf()
+  if (c.link) return { link: c.path, example: false }
   if (c.exists && !c.remote) return { dir: expand(c.path), example: false }
   const pulled = join(root, 'data')
   try { await stat(join(pulled, 'sessions.csv')); if (c.exists) return { dir: pulled, example: false } } catch {}
   return { dir: join(root, 'data', 'example'), example: true }
 }
-const dataDir = async () => (await source()).dir
+const dataDir = async () => (await source()).dir || join(root, 'data', 'example')
 
 async function writeConf(path) {
   path = path.trim()
   if (path.length > 1) path = path.replace(/\/+$/, '')
-  const ok = SAFE.test(path) && (REMOTE.test(path) || /^(\/|~\/|~$)/.test(path))
-  if (!ok) throw new Error('Write a folder on this computer (/Users/me/metadata or ~/metadata) or on another one (user@host:/folder)')
-  const text = `# Where the CSVs live. Changed from the app's Settings page. Not in git.\n#   user@host:/folder   on another computer: "Pull sessions.command" copies it into data/\n#   /folder or ~/folder  on this computer: the app reads it directly\nDATA_PATH="${path}"\n`
+  const ok = SAFE.test(path) && (LINK.test(path) || REMOTE.test(path) || /^(\/|~\/|~$)/.test(path))
+  if (!ok) throw new Error('Write a Google Sheet link, a folder on this computer (/Users/me/metadata or ~/metadata) or on another one (user@host:/folder)')
+  const text = `# Where the CSVs live. Changed from the app's Settings page. Not in git.\n#   user@host:/folder   on another computer: "Pull sessions.command" copies it into data/\n#   /folder or ~/folder  on this computer: the app reads it directly\n#   https://docs.google.com/spreadsheets/d/...  a Google Sheet (tabs sessions, animals, plot_data)\nDATA_PATH="${path}"\n`
   await writeFile(CONF + '.tmp', text)
   await rename(CONF + '.tmp', CONF)
   await unlink(OLD_CONF).catch(() => {}) // replaced by data.conf
@@ -71,6 +97,7 @@ async function writeConf(path) {
 // <data folder>/plots/<session or animal name>/<files>  ->  { name: [files] }
 async function plots() {
   const out = {}
+  if ((await source()).link) return out // a Sheet has no image plots: its plot_data tab is drawn by the app
   const dir = join(await dataDir(), 'plots')
   let names = []
   try { names = await readdir(dir, { withFileTypes: true }) } catch { return out }
@@ -107,6 +134,18 @@ createServer(async (req, res) => {
     } catch (e) { return json(400, { error: e.message }) }
   }
   if (path === '/api/plots') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(await plots())); return }
+  if (path.startsWith('/data/') && TABS[path.slice(6)]) {
+    const src = await source()
+    if (src.link) {
+      try {
+        const text = await fetchTab(src.link, TABS[path.slice(6)])
+        if (text === null) { res.writeHead(404, { 'content-type': 'text/plain' }).end(`No ${TABS[path.slice(6)]} tab in the Sheet`); return }
+        res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'cache-control': 'no-store', 'last-modified': new Date().toUTCString(), 'x-example-data': '0', 'x-data-link': '1' })
+        res.end(text)
+      } catch (e) { res.writeHead(502, { 'content-type': 'text/plain' }).end(`Could not read the data link: ${e.message}`) }
+      return
+    }
+  }
   if (path.endsWith('/')) path += 'index.html'
   // /data/... comes from the data folder (see data.conf), everything else from this folder
   const base = path.startsWith('/data/') ? await dataDir() : root

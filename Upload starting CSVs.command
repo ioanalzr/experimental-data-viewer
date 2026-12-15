@@ -4,6 +4,10 @@
 cd "$(dirname "$0")" || exit 1
 . tools/read-config.sh
 [ -f data/sessions.csv ] && [ -f data/animals.csv ] || { echo "Put sessions.csv and animals.csv in data/ first."; pause; exit 1; }
+if [ -n "$DATA_LINK" ]; then
+  echo "Your data path is a link: put the CSVs in the Google Sheet instead (one tab each: sessions, animals, plot_data)."
+  pause; exit 0
+fi
 if [ -n "$LOCAL_DIR" ]; then
   echo "Copying data/sessions.csv and data/animals.csv to $LOCAL_DIR"
   mkdir -p "$LOCAL_DIR"

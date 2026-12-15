@@ -32,13 +32,21 @@ the original Notion import.
 
 `animals.csv` columns: `name, cbs_id, rivet_date, bl, imaged, tags, created`.
 
+If the data lives in a Google Sheet instead of a folder: it has tabs `sessions`, `animals` and `plot_data`, all
+cells plain text. Write to it with `gspread` and a service account I'll set up, using
+`value_input_option='RAW'` and string values, and change only the cells a script owns.
+
 ## Adding things
 
 - **Neuron counts**: fill `<area>_n` (Allen acronyms: CP, MOp, MOs, SSp, VAL). A new area is just a new column
   ending in `_n` (e.g. `GPe_n`); the app shows and filters it automatically.
 - **Other per-session values**: add a new column. If all its values are numbers I can filter it as `col>2`; if they
   are `yes`/`no` I can filter it as `col` / `no col`. Use short snake_case names.
-- **Plots**: save to `plots/<session name>/NN_short_title.png` (the `NN_` prefix sets the order, the rest becomes the
+- **Small charts** (drawn by the app): add rows to `plot_data` (`plot_data.csv` in a folder, or the `plot_data`
+  tab): `session, plot, series, x, y, type` with one row per point; `plot` is the chart title, `series` a line or
+  colour, `type` is `line`, `bar` or `scatter`. Replace a chart by deleting its old rows first. Only summary numbers
+  (per trial, per epoch, per area), not thousands of points.
+- **Image plots**: save to `plots/<session name>/NN_short_title.png` (the `NN_` prefix sets the order, the rest becomes the
   caption, underscores shown as spaces). PNG at about 100 dpi; SVG, PDF and HTML also work. Regenerating a plot
   overwrites the same file name; delete plots that are no longer wanted. Every pull copies all of `plots/`, so keep
   the files small.
