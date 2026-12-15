@@ -504,6 +504,9 @@ function wire() {
 load().then(() => {
   state.filters = parseQuery(state.query)
   wire(); route()
+  fetch('api/status', { cache: 'no-store' }).then((r) => r.json()).then((st) => {
+    if (st.stale) document.body.insertAdjacentHTML('afterbegin', '<div class="examplebar">The app was updated: restart it (Ctrl+C and <b>./start.sh</b> again, or run <b>Install login item.command</b>) to use the new version.</div>')
+  }).catch(() => {})
   if (state.example) document.body.insertAdjacentHTML('afterbegin', '<div class="examplebar">Showing <b>example data</b> (fake sessions). Set your data path in <a href="#/settings">Settings</a> (if it is on another computer, then run Pull sessions.command).</div>')
   if (state.live) $('#pulled').textContent = 'Live from the data link'
   else if (state.pulled && !state.example) $('#pulled').textContent = `Data from ${state.pulled.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`

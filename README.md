@@ -41,8 +41,8 @@ don't have permission, run `chmod +x *.command` in this folder.
 cd ~/Desktop/experimental-data-viewer && git pull
 ```
 
-Then refresh the page (the server reads the files fresh, so no restart is needed unless `server.mjs` changed:
-then run **Install login item.command** again).
+Then refresh the page. If the update changed `server.mjs`, the login item restarts the app by itself within a few
+seconds. If you started it by hand with `./start.sh`, the page asks you to restart it.
 
 ```
 experimental-data-viewer/

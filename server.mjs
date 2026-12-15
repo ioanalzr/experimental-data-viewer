@@ -117,6 +117,19 @@ function readBody(req) {
   })
 }
 
+// After a `git pull` changes this file, the running server is out of date. Under the login item (launchd keeps it
+// alive) it simply exits and launchd starts the new code; started by hand, the page shows a banner instead.
+const SELF = fileURLToPath(import.meta.url)
+const startedWith = (await stat(SELF)).mtimeMs
+let stale = false
+setInterval(async () => {
+  try {
+    if ((await stat(SELF)).mtimeMs === startedWith) return
+    if (/session-selector/.test(process.env.XPC_SERVICE_NAME || '')) { console.log('server.mjs changed: restarting'); process.exit(0) }
+    stale = true
+  } catch {}
+}, 3000).unref()
+
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.csv': 'text/csv', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.pdf': 'application/pdf', '.htm': 'text/html' }
 
 createServer(async (req, res) => {
@@ -133,6 +146,7 @@ createServer(async (req, res) => {
       return json(200, await readConf())
     } catch (e) { return json(400, { error: e.message }) }
   }
+  if (path === '/api/status') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ stale })); return }
   if (path === '/api/plots') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(await plots())); return }
   if (path.startsWith('/data/') && TABS[path.slice(6)]) {
     const src = await source()
