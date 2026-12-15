@@ -7,7 +7,7 @@ comes from a Google Sheet link, or from a folder on this computer or on another 
 ## Getting started (for a new user)
 
 **You need** Node.js 18 or newer ([nodejs.org](https://nodejs.org), or `brew install node` on a Mac), git, and the
-data link (the Google Sheet link) from Ioana.
+metadata file path (local, remote, or Google Sheet link).
 
 1. **Get the app**
    ```sh
@@ -25,7 +25,7 @@ data link (the Google Sheet link) from Ioana.
 4. **Connect the data:** click **Settings** (top right), paste the Sheet link, press **Save**, then go back to
    Sessions and refresh the page.
 
-**Daily use:** type a query such as `good MOp>=50 pyal`, untick any rows you don't want, and press **Copy names**.
+**Daily use:** type a query such as `muscimol sessions with VAL confirmed and running during perturb`, untick any rows you don't want, and press **Copy names**.
 Click a session or animal to see its page. **What can I type?** under the search box lists the words it knows.
 
 **Updates:** run `git pull` in the folder and refresh the page. On a Mac with the login item, the app restarts by
