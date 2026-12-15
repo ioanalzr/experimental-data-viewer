@@ -1,0 +1,124 @@
+# Experimental data viewer (session selector)
+
+A small local web app for picking recording sessions. You describe what you want, check the matches, and copy
+their names to paste into VS Code. It needs only Node (already installed for mille-X), has no other dependencies,
+no AI and no internet. The master CSVs and plots live on the remote computer; **Pull sessions.command** copies them here.
+
+## Install
+
+```sh
+cd ~/Desktop
+git clone https://github.com/ioanalzr/experimental-data-viewer.git
+cd experimental-data-viewer
+```
+
+Set where the CSVs live: either open the app's **Settings** page (top right) and enter `user@host:/folder`, or
+copy `remote.conf.example` to `remote.conf` and fill it in. Both change the same file, `remote.conf` (not in git).
+To start the app the first time, before the login item exists, run `./start.sh`.
+
+1. Double-click **Pull sessions.command** and type your password: it fills `data/` from the remote.
+   (First time only, if the remote folder has no CSVs yet: put the cleaned `sessions.csv` and `animals.csv` in
+   `data/` and double-click **Upload starting CSVs.command** instead. It refuses to overwrite CSVs already there.)
+2. Double-click **Install login item.command**. The app runs now, and again whenever you log in. If you move the
+   folder, run it again.
+3. In mille-X, open `http://localhost:4380` in the Browser pane and bookmark it.
+
+If macOS says a `.command` file can't be opened, right-click it, choose Open, and confirm once. If it says that you
+don't have permission, run `chmod +x *.command` in this folder.
+
+## Update the app
+
+```sh
+cd ~/Desktop/experimental-data-viewer && git pull
+```
+
+Then refresh the page (the server reads the files fresh, so no restart is needed unless `server.mjs` changed:
+then run **Install login item.command** again).
+
+```
+experimental-data-viewer/
+  Install login item.command    run once: the app starts by itself at every login (http://localhost:4380)
+  Uninstall login item.command  undo that
+  Pull sessions.command         copy the latest CSVs and plots from the remote computer (asks for your password)
+  Upload starting CSVs.command  run once: put the CSVs from data/ on the remote as the master copy
+  remote.conf.example           template for remote.conf (not in git): the remote login and folder, also set on the Settings page
+  start.sh                      start the app by hand instead: ./start.sh
+  server.mjs                    the tiny local server (this computer only)
+  index.html app.js query.js style.css
+  data/                         not in git: sessions.csv, animals.csv, plots/ pulled from the remote; previous/ = before the last pull
+  tools/clean_notion.py         how the first CSVs were made from the Notion export (one-off)
+  tests/query.test.mjs          checks how sentences are read: node --test tests/query.test.mjs
+  PROMPT-for-remote-Claude-Code.md   template of what to tell Claude Code on the remote (Settings shows it filled in, with a Copy button)
+```
+
+## Update the data
+
+Edit the CSVs on the remote computer, with code or by hand. Then double-click **Pull sessions.command**, type your
+password and refresh the page. The top right of the page shows when the data was last updated. If the pull fails
+(wrong password, no network, missing file, or a file without a `name` column) your current copy is kept.
+
+## Use it
+
+1. Type what you want, for example *Good sessions with ≥50 MOp neurons and pyal ready* or `good MOp>=50 pyal`.
+   Each part becomes a chip showing how it was read. Words it doesn't understand turn into an orange chip and are ignored.
+2. Click a chip to change it, or **+ Filter** to add one by hand. The text box updates to match.
+3. **Light mode / Dark mode** at the top right switches the look (it starts with your system setting).
+4. Untick any rows you don't want, choose a format (one per line, Python list, …) and press **Copy names**
+   (or Ctrl/Cmd+Shift+C). "Preview what will be copied" shows the exact text.
+
+Click a session name for its page (comment, neurons per area, running per epoch, preprocessing), or an animal for its
+page (info, timeline of its sessions coloured by status, Copy all its names).
+
+## CSV format (for the code that writes them on the remote)
+
+Plain comma-separated UTF-8 with a header row; column order doesn't matter, extra columns are ignored, and a missing
+column reads as blank. One row per session in `sessions.csv`, one row per animal in `animals.csv`.
+
+- **Blank** means unknown / not recorded, never "no".
+- **yes/no** columns are lower-case `yes` or `no` (`MOs_check`, `VAL_check` also allow `tbc`).
+- **Numbers** are plain (`5.41`, `172`), no units. Dates are `YYYY-MM-DD`.
+- **Lists** (`tags`) are separated by `; `, for example `Naive; new_traj`.
+- `status` is one of `Good`, `Okay`, `Not great`, `Bad`, `unrated`.
+- `timing` is the three numbers joined by `-`, for example `10-50-10`.
+
+`sessions.csv`: name, animal, date, status, tags, task, timing, probes, run_free0, run_free1, run_perturb, CP_n,
+MOp_n, MOs_n, SSp_n, VAL_n, MOs_check, VAL_check, bad_trials, cutoff_perc, histology, pose2d, bhv_uploaded,
+ksort_uploaded, pyal_uploaded, comment, comment_same_as, flags
+
+`animals.csv`: name, cbs_id, rivet_date, bl, imaged, tags, created
+
+**Adding columns.** The app picks up new columns by itself, no code change needed:
+- a column ending in `_n` (e.g. `GPe_n`) is a new brain area: it gets a table column, a bar on the session page, and
+  queries like `GPe>=20`;
+- any other column shows under "More" on the session page. If all its values are numbers it can be queried as
+  `firing_rate>2`; if its values are `yes`/`no` it can be queried as `has_video` / `no has_video`.
+
+## Plots
+
+Put plot files on the remote in `plots/<session name>/` (or `plots/<animal>/` for animal-level plots) next to the
+CSVs, for example `<remote folder>/plots/M061_2025_03_06_14_00/01_raster_MOp.png`. **Pull sessions.command**
+copies the whole `plots/` folder with the CSVs (replacing the local copy). The session (or animal) page shows them
+in file-name order, with the name as caption (`01_raster_MOp.png` → "raster MOp"); click one to enlarge.
+PNG, JPG, SVG, GIF and WebP are shown; PDF and HTML open in a new tab. The table marks sessions with plots (▦3),
+and `plots` / `no plots` filter them. Keep them small (PNG at ~100 dpi), since every pull copies them all.
+
+From Python, `pandas.read_csv(..., keep_default_na=False)` reads blanks as empty strings, and
+`df.to_csv(path, index=False)` writes them back unchanged. A brand new column needs a small change to the app.
+
+## What the columns mean
+
+| Column | From Notion | Notes |
+| --- | --- | --- |
+| `status` | Status | `?` became `unrated` |
+| `task`, `timing` | Task | `task1 (10 - 50 - 10)` → task `task1`, timing `10-50-10` |
+| `run_free0`, `run_free1`, `run_perturb` | Running | yes / no per epoch; blank = not recorded |
+| `CP_n` … `VAL_n` | CP - Ns … | blank = not counted |
+| `MOs_check`, `VAL_check` | MOs?, VAL? | yes / no / tbc (to be confirmed) |
+| `bhv_uploaded`, `ksort_uploaded`, `pyal_uploaded` | bhv/ksort/pyal rds? | whether that preprocessed data was uploaded |
+| `cutoff_perc` | cutoff perc | a number, or `bimodal` |
+| `comment`, `comment_same_as` | Comments | "Same" was replaced by the comment it refers to (the nearest written comment of that animal); `comment_same_as` names that session |
+| `flags` | | what the import noticed (shown as a `!` next to the name) |
+
+Import notes: two M096 sessions were entered twice in Notion and were merged; `M086_2025_12_11_15_00` has the date
+12 Dec in Notion and "running in free1" ticked both yes and no (left blank); `M133_2026_10_14_` has an incomplete name.
+Session dates missing in Notion were taken from the session name.

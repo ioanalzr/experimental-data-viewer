@@ -1,0 +1,7 @@
+# Data comes from the remote computer (Pull sessions.command), never from git
+data/
+tools/notion-export/
+# Your remote login and folder (copy remote.conf.example to remote.conf)
+remote.conf
+.DS_Store
+*.tmp

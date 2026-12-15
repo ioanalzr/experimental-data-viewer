@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sessions</title>
+<script>document.documentElement.dataset.theme = localStorage.getItem('ss.theme') || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')</script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-view="sessions">
+<header>
+  <a href="#/" class="brand">Sessions</a>
+  <div class="qwrap">
+    <input id="q" type="search" spellcheck="false" autocomplete="off"
+      placeholder="Describe the sessions you want, e.g. good sessions with ≥50 MOp neurons and pyal ready   ( / to focus )">
+  </div>
+  <a href="#/settings" class="btn theme" title="Where the CSVs come from">Settings</a>
+  <button id="theme" class="theme" title="Switch between light and dark">Light mode</button>
+  <span id="pulled" class="dim small" title="When data/sessions.csv was last updated (Pull sessions.command)"></span>
+</header>
+<section id="chips"></section>
+<details class="help">
+  <summary>What can I type?</summary>
+  <p>Try:
+    <button class="ex" data-example>Good sessions with ≥50 MOp neurons and pyal ready</button>
+    <button class="ex" data-example>good or okay, running in perturb, task2, not muscimol</button>
+    <button class="ex" data-example>at least 100 CP and 50 SSp, 10-50-10, since march 2025</button>
+    <button class="ex" data-example>no ksort, M133 or M130</button>
+  </p>
+  <ul>
+    <li><b>Status</b>: good, okay, not great, bad, unrated (or ?). Several statuses mean "any of these". <i>not bad</i> excludes one.</li>
+    <li><b>Neurons</b> in CP, MOp, MOs, SSp, VAL (also str, M1, M2, S1, thalamus): <i>MOp&gt;=50</i>, <i>≥50 MOp</i>, <i>at least 50 MOp neurons</i>, <i>50+ MOp</i>, or just <i>MOp</i> for "has a count".</li>
+    <li><b>Preprocessing uploaded</b>: bhv, ksort, pyal (<i>no pyal</i>, <i>pyal missing</i>), or <i>preprocessed</i> for all three.</li>
+    <li><b>Running</b>: <i>running</i> (all epochs), <i>running in perturb</i>, <i>no running in free0</i>, <i>running in free0 and free1</i>.</li>
+    <li><b>Task</b>: task1, task2, task3, control; <b>timing</b>: 10-50-10, 8-75-8 ….</li>
+    <li><b>Tags</b>: naive, muscimol, 6ohda, new_traj, no_MOp, bhv only; <i>not muscimol</i> excludes.</li>
+    <li><b>Animals</b>: M061, M133 or M130. <b>Dates</b>: in 2025, since march 2025, before 2026-02-01, between jan 2026 and mar 2026.</li>
+    <li><b>Other</b>: histology, pose, VAL confirmed, MOs tbc, 3 probes, bad trials&lt;10, cutoff&lt;=2, bimodal, "camera" (text in the comment), plots / no plots.</li>
+    <li><b>Columns added on the remote</b>: a new <i>GPe_n</i> column works like the other areas (<i>GPe>=20</i>); other number columns work as <i>firing_rate>2</i>; yes/no columns as <i>has_video</i> or <i>no has_video</i>.</li>
+  </ul>
+  <p class="dim">Each part you type becomes a chip. Words it doesn't understand show as an orange chip and are ignored. Click a chip to change it; the text box updates to match.
+    Untick rows you don't want, then <b>Copy names</b> (or Ctrl/Cmd+Shift+C).</p>
+</details>
+<main id="main"><p class="dim">Loading…</p></main>
+<div id="toast"></div>
+<div id="lightbox"><img alt=""></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
